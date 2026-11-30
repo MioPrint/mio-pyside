@@ -226,6 +226,18 @@ class QDataDictTreeView(QTreeView):
             else:
                 self.resizeColumnToContents(column)
 
+    def resize_to_contents(self):
+
+        self.adjust_column_widths()
+
+        margin = 10
+        width = self.sizeHint().width() + margin
+        height = self.sizeHint().height() + margin
+
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.setMinimumSize(width, height)
+        self.resize(width, height)
+
     def get_data_dict(self) -> dict:
 
         model:QTreeModel = self.model()

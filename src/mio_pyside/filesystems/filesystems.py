@@ -64,8 +64,8 @@ class QFileAndFolderSelection(QWidget):
             startswith_filter_strings = self._startswith_filter_strings,
             endswith_filter_strings   = self._endswith_filter_strings,
             contains_filter_strings   = self._contains_filter_strings,
-            scrollbar_on_the_left   = self._scrollbar_on_the_left,
-            parent= self,
+            scrollbar_on_the_left     = self._scrollbar_on_the_left,
+            parent                    = self,
             )
 
         self.filter_bar.filterStringsUpdated.connect(self.file_tree_view.updateFilterStrings)
@@ -108,27 +108,28 @@ class QFileNavigationBar(QWidget):
             update_working_dir = True,
             parent             = self,
             )
+        self.button_folder_dialog.setMaximumWidth(40)
 
         self.button_refresh = QPushButton(parent= self)
         self.button_refresh.setIcon(QIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload)))
-        #self.button_refresh.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
+        self.button_refresh.setMaximumWidth(40)
         self.button_refresh.clicked.connect(self.on_refresh)
 
         self.button_undo = QPushButton(parent= self)
         self.button_undo.setIcon(QIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowLeft)))
-        #self.button_undo.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
+        self.button_undo.setMaximumWidth(40)
         self.button_undo.setEnabled(False)
         self.button_undo.clicked.connect(self.on_undo)
 
         self.button_redo = QPushButton(parent= self)
         self.button_redo.setIcon(QIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowRight)))
-        #self.button_redo.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
+        self.button_redo.setMaximumWidth(40)
         self.button_redo.setEnabled(False)
         self.button_redo.clicked.connect(self.on_redo)
 
         self.button_up = QPushButton(parent= self)
         self.button_up.setIcon(QIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowUp)))
-        #self.button_up.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Preferred)
+        self.button_up.setMaximumWidth(40)
         self.button_up.setEnabled( not self._working_QDir.isRoot() )
         self.button_up.clicked.connect(self.on_up)
 
@@ -146,8 +147,6 @@ class QFileNavigationBar(QWidget):
         layout_main_h.addWidget(self.button_undo)
         layout_main_h.addWidget(self.button_redo)
         layout_main_h.addWidget(self.button_up)
-        #layout_main_h.addStretch(0)
-        layout_main_h.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout_main_h.setSpacing(2)
         layout_main_h.setContentsMargins(0,0,0,0)
         
@@ -440,13 +439,12 @@ class QFileTree(QWidget):
 
         self.proxy.setFilterStrings(startswith, contains, endswith)
 
-        self.proxy.beginFilterChange()
-        self.proxy.endFilterChange()
+        self.proxy.invalidate()
         
         self.tree.setRootIndex(self.model.index(self.model.rootPath())) 
 
         self.selectedFilesChanged.emit( self.model.getSelectedFiles() )
-        self.selectedDirChanged.emit( self.model.getSelectedFiles() )
+        self.selectedDirChanged.emit( self.model.getSelectedDirs() )
 
     @Slot(int)
     def onHeaderClicked(self, selected_column: int):
@@ -498,8 +496,9 @@ class QSelectableFileSystemModel(QFileSystemModel):
         self._selectable_row = selectable_row
         self._single_selection = single_selection
 
-        self._data : dict[str, FileAndDirInfo] = {}
-        self._last_index: QModelIndex | None = None
+        self._data       : dict[str, FileAndDirInfo]    = {}
+        self._last_index : QModelIndex | None           = None
+        self.proxy       : QSortFilterProxyModel | None = None
 
         self.setIconProvider(QFileIconProvider())
 
@@ -627,12 +626,18 @@ class QSelectableFileSystemModel(QFileSystemModel):
                 else:
                     self._last_index = index
 
-            self._data[self.filePath(index)].checkState = value
+                self._data[self.filePath(index)].checkState = value
+                self.dataChanged.emit(index, index, [Qt.ItemDataRole.CheckStateRole])
 
-            self.dataChanged.emit(index, index, [Qt.ItemDataRole.CheckStateRole])
-            
-            if self.isDir(index) and self.hasChildren(index):
-                self.setChildrenData(index, value)
+            else:
+
+                self._data[self.filePath(index)].checkState = value
+                self.dataChanged.emit(index, index, [Qt.ItemDataRole.CheckStateRole])
+
+                if self.isDir(index) and self.hasChildren(index):
+                    self.setChildrenData(index, value)
+
+                self.updateParentCheckState(index.parent())
 
             self.selectedFilesChanged.emit( self.getSelectedFiles() )
             self.selectedDirChanged.emit( self.getSelectedDirs() )
@@ -641,33 +646,145 @@ class QSelectableFileSystemModel(QFileSystemModel):
         
         return super().setData(index, value, role)
 
-    @wait_cursor
-    def setChildrenData(self, parent_index: QModelIndex, value:Qt.CheckState):
+    def hasAcceptedFiles(self, dir_path : str) -> bool:
 
-        if not parent_index.isValid():
-            return
+        if self.proxy is None or not hasattr(self.proxy, "acceptsIndex"):
+            return True
 
-        dir_iterator = QDirIterator(self.filePath(parent_index), self.filter() ) #  | QDir.Filter.NoDotAndDotDot
+        dir_iterator = QDirIterator(dir_path, self.filter(), QDirIterator.IteratorFlag.Subdirectories)
 
         while dir_iterator.hasNext():
 
             child_path = dir_iterator.next()
             child_index = self.index(child_path)
 
-            self._data[child_path].checkState = value
+            if not self.isDir(child_index):
+                if self.proxy.acceptsIndex(child_index):
+                    return True
 
-            self.dataChanged.emit(child_index, child_index, [Qt.ItemDataRole.CheckStateRole])
+        return False
 
-            if self.isDir(child_index) and self.hasChildren(child_index):
-                self.setChildrenData(child_index, value)
+    def updateParentCheckState(self, parent_index : QModelIndex):
+
+        if not parent_index.isValid():
+            return 
+
+        parent_path = self.filePath(parent_index)
+        if parent_path not in self._data or not self.isDir(parent_index):
+            return
+
+        dir_iterator = QDirIterator(parent_path, self.filter())
+        total_count = 0
+        checked_count = 0
+        unchecked_count = 0
+
+        while dir_iterator.hasNext():
+
+            child_path = dir_iterator.next()
+            child_index = self.index(child_path)
+
+            if child_path not in self._data:
+                continue
+
+            if self.isDir(child_index):
+                if not self.hasAcceptedFiles(child_path):
+                    continue
+
+                child_state = self._data[child_path].checkState
+                total_count += 1
+
+                if child_state in (Qt.CheckState.Checked, 2):
+                    checked_count += 1
+                elif child_state == Qt.CheckState.Unchecked or child_state == 0:
+                    unchecked_count += 1
+
+            else:
+                if self.proxy is not None and hasattr(self.proxy, "acceptsIndex") and not self.proxy.acceptsIndex(child_index):
+                    continue
+
+                total_count += 1
+                child_state = self._data[child_path].checkState
+                if child_state in (Qt.CheckState.Checked, 2):
+                    checked_count += 1
+                elif child_state == Qt.CheckState.Unchecked or child_state == 0:
+                    unchecked_count += 1
+
+        if total_count == 0:
+            new_state = Qt.CheckState.Unchecked
+        elif checked_count == total_count:
+            new_state = Qt.CheckState.Checked
+        elif unchecked_count == total_count:
+            new_state = Qt.CheckState.Unchecked
+        else:
+            new_state = Qt.CheckState.PartiallyChecked
+
+        old_state = self._data[parent_path].checkState
+        if old_state != new_state:
+            self._data[parent_path].checkState = new_state
+            self.dataChanged.emit(parent_index, parent_index, [Qt.ItemDataRole.CheckStateRole])
+            self.updateParentCheckState(parent_index.parent())
+
+    @wait_cursor
+    def setChildrenData(self, 
+            parent_index : QModelIndex, 
+            value        : Qt.CheckState,
+            ):
+
+        if not parent_index.isValid():
+            return
+
+        dir_iterator = QDirIterator(
+            self.filePath(parent_index), 
+            self.filter(), 
+            )
+        
+        while dir_iterator.hasNext():
+
+            child_path = dir_iterator.next()
+            child_index = self.index(child_path)
+
+            if child_path not in self._data:
+                continue
+
+            is_dir = self.isDir(child_index)
+
+            if not is_dir:
+                if value in (Qt.CheckState.Checked, 2):
+                    if self.proxy is not None and hasattr(self.proxy, "acceptsIndex") and not self.proxy.acceptsIndex(child_index):
+                        continue
+                    self._data[child_path].checkState = Qt.CheckState.Checked
+                else:
+                    self._data[child_path].checkState = Qt.CheckState.Unchecked
+
+                self.dataChanged.emit(child_index, child_index, [Qt.ItemDataRole.CheckStateRole])
+
+            else:
+                if value in (Qt.CheckState.Checked, 2) and not self.hasAcceptedFiles(child_path):
+                    continue
+                self._data[child_path].checkState = value
+                self.dataChanged.emit(child_index, child_index, [Qt.ItemDataRole.CheckStateRole])
+
+                if self.hasChildren(child_index):
+                    self.setChildrenData(child_index, value)
 
     def getSelectedFiles(self) -> list[str]:
-        
-        return [ path for path, file_and_dir_info in self._data.items() if file_and_dir_info.checkState == 2 and not file_and_dir_info.isDir ]
+
+        selected_files = []
+        for path, file_and_dir_info in self._data.items():
+            if not file_and_dir_info and file_and_dir_info.checkState in (Qt.CheckState.Checked, 2):
+                if self.proxy is not None and hasattr(self.proxy, "acceptsIndex"):
+                    index = self.index(path)
+                    if not self.proxy.acceptsIndex(index):
+                        continue
+                selected_files.append(path)
+        return selected_files
 
     def getSelectedDirs(self) -> list[str]:
         
-        return [ path for path, file_and_dir_info in self._data.items() if file_and_dir_info.checkState == 2 and file_and_dir_info.isDir ]
+        return [ path 
+            for path, file_and_dir_info in self._data.items() 
+            if file_and_dir_info.checkState in (Qt.CheckState.Checked, 2) and file_and_dir_info.isDir 
+            ]
     
 class QFileFilterProxy(QSortFilterProxyModel):
 
@@ -694,7 +811,7 @@ class QFileFilterProxy(QSortFilterProxyModel):
         self.setRecursiveFilteringEnabled(True)
         self.setDynamicSortFilter(True)
         
-        self._file_extensions = [ext.strip(".") for ext in file_extensions]
+        self._file_extensions = [ext.strip(".").lower() for ext in file_extensions]
         self._startswith      = startswith_filter_strings
         self._contains        = contains_filter_strings
         self._endswith        = endswith_filter_strings
@@ -706,7 +823,16 @@ class QFileFilterProxy(QSortFilterProxyModel):
 
     def setSourceModel(self, sourceModel:QSelectableFileSystemModel):
 
+        if isinstance(sourceModel, QSelectableFileSystemModel):
+            sourceModel.proxy = self
+
         return super().setSourceModel(sourceModel)
+
+    def acceptsIndex(self, index : QModelIndex) -> bool:
+
+        if not index.isValid():
+            return False
+        return self.filterAcceptsRow(index.row(), index.parent())
 
     # --- Filtering --- #
 

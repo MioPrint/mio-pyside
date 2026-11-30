@@ -98,10 +98,23 @@ class QCollapsibleBox(QWidget):
         self.box_has_changed.emit()
         self.box_has_collapsed.emit() if self.box_collapsed else self.box_has_expanded.emit()
 
-    def set_contents_layout(self, layout:QBoxLayout):
+    def set_contents_layout(self, 
+            layout        : QBoxLayout,
+            with_groupbox : bool = True,
+            ):
         
         lay = self.content_area.layout()
         del lay
+
+        if with_groupbox:
+
+            layout.setContentsMargins(5,5,5,5)
+            groupbox = QGroupBox()
+            groupbox.setLayout(layout)
+            layout = QVBoxLayout()
+            layout.addWidget(groupbox)
+            layout.setContentsMargins(0,0,0,0)
+
         self.content_area.setLayout(layout)
         self.update_contents_layout()
         
