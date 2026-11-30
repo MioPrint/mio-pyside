@@ -619,7 +619,7 @@ class QSelectableFileSystemModel(QFileSystemModel):
                 if self._last_index is not None:
                     
                     self._data[self.filePath(self._last_index)].checkState = Qt.CheckState.Unchecked
-                    self.dataChanged.emit(self._last_index, self._last_index, [Qt.ItemDataRole.DisplayRole])
+                    self.dataChanged.emit(self._last_index, self._last_index, [Qt.ItemDataRole.CheckStateRole])
 
                     self._last_index = None if self._last_index == index else index
 
@@ -771,7 +771,7 @@ class QSelectableFileSystemModel(QFileSystemModel):
 
         selected_files = []
         for path, file_and_dir_info in self._data.items():
-            if not file_and_dir_info and file_and_dir_info.checkState in (Qt.CheckState.Checked, 2):
+            if not file_and_dir_info.isDir and file_and_dir_info.checkState in (Qt.CheckState.Checked, 2):
                 if self.proxy is not None and hasattr(self.proxy, "acceptsIndex"):
                     index = self.index(path)
                     if not self.proxy.acceptsIndex(index):
