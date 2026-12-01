@@ -8,7 +8,8 @@ import sys, os, logging
 import numpy as np
 
 from ..spinboxes import QNumpyUIntSpinBox, QNumpyInt64SpinBox
-from ..colors.palette import color_amber_70p
+
+HIGHLIGHT_COLOR = {'rgb':(254,193,87), 'hex':'#fec157'}
 
 # ----------------- #
 # --- Tree View --- #
@@ -127,7 +128,7 @@ class QDataDictTreeView(QTreeView):
         self.header().setSectionsClickable(True)
         self.header().sectionDoubleClicked.connect(self.edit_header)
         self.header().setStyleSheet(f"""
-            QHeaderView::section:hover { ' { background-color:' + color_amber_70p['hex'].replace('#', '#44') + '; } ' }
+            QHeaderView::section:hover { ' { background-color:' + HIGHLIGHT_COLOR['hex'].replace('#', '#44') + '; } ' }
             """)
         
         self.init_model(
@@ -1711,13 +1712,13 @@ class QTreeviewDelegate(QStyledItemDelegate):
 
         if option.state & QStyle.StateFlag.State_Selected:
             painter.save()
-            painter.fillRect(rect, QColor(color_amber_70p['hex'].replace('#', '#CC')))
+            painter.fillRect(rect, QColor(HIGHLIGHT_COLOR['hex'].replace('#', '#CC')))
             painter.restore()
             return 
         
         if option.state & QStyle.StateFlag.State_MouseOver:
             painter.save()
-            painter.fillRect(rect, QColor(color_amber_70p['hex'].replace('#', '#44')))
+            painter.fillRect(rect, QColor(HIGHLIGHT_COLOR['hex'].replace('#', '#44')))
             painter.restore()
             return 
         

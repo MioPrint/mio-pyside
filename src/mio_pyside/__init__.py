@@ -29,6 +29,4 @@ from .trees import QDataDictTreeView, print_data_dict
 
 from .settings import QMioAppSettingsManager
 
-from .colors import *
-
 from .utils import block_signals, wait_cursor, format_file_size, sanitize_xml_text_value, delete_layout, decode_geometry
