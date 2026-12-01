@@ -1592,11 +1592,11 @@ class QTreeviewDelegate(QStyledItemDelegate):
 
         elif isinstance(value, np.signedinteger):
             
-            model.setData(index, editor.int_value(), Qt.ItemDataRole.EditRole)
+            model.setData(index, editor.numpyIntValue(), Qt.ItemDataRole.EditRole)
 
         elif isinstance(value, np.unsignedinteger):
 
-            model.setData(index, editor.uint_value(), Qt.ItemDataRole.EditRole)
+            model.setData(index, editor.numpyUintValue(), Qt.ItemDataRole.EditRole)
 
         elif isinstance(value, list):
 
